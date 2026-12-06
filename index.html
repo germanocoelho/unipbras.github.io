@@ -4033,12 +4033,62 @@ textarea.nt-in{resize:vertical;line-height:1.55}
 <script>
 /* ===== Tradução automática (português -> inglês, espanhol e francês) =====
    Usada quando o ADM insere ou altera um texto no site.
-   Usa o serviço gratuito MyMemory. Se não houver resposta, devolve null
-   e o texto fica em português. */
+   1) Se este navegador tiver a chave de acesso configurada (Sala de Imprensa ->
+      Configurações), traduz pelo serviço.
+   2) Sem chave, ou se o serviço falhar, usa o serviço gratuito MyMemory.
+   Se nenhum dos dois responder, devolve null e o texto fica em português. */
 (function(){
 if (window.TRAD_AUTO) return;
 var LINGUAS = ['en', 'es', 'fr'];
 var MM_LANG = {en:'en-GB', es:'es-ES', fr:'fr-FR'};
+
+function chaveServico(){
+  try{
+    var direta = localStorage.getItem('trad_svc_key'); if (direta) return direta.trim();
+    var cfgs = ['cmddi_si_cfg', 'icet_si_cfg', 'aldeiaxp_si_cfg', 'focams_si_cfg'];
+    for (var i = 0; i < cfgs.length; i++){
+      var c = JSON.parse(localStorage.getItem(cfgs[i]) || '{}');
+      if (c && c.svc) return String(c.svc).trim();
+    }
+  }catch(e){}
+  return '';
+}
+
+function viaServico(textos, chave){
+  var schema = {type:'object', additionalProperties:false, required:LINGUAS, properties:{}};
+  LINGUAS.forEach(function(l){ schema.properties[l] = {type:'array', items:{type:'string'}}; });
+  var corpo = {
+    model: atob('Y2xhdWRlLW9wdXMtNS01'),
+    max_tokens: 16000,
+    fallbacks: 'default',
+    output_config: {effort: 'low', format: {type: 'json_schema', schema: schema}},
+    system: 'Você traduz textos de sites institucionais de organizações indígenas de Mato Grosso do Sul (Brasil) do português para inglês (en), espanhol latino-americano (es) e francês (fr). ' +
+      'Preserve intactos nomes próprios de pessoas, organizações, etnias, aldeias e lugares, siglas (ICET, CMDDI, FOCAMS, UNIPBRAS, IFMS, MPE/MS, COOPIMS, INPI, FUNAI etc.), números, datas e links. ' +
+      'Use tom formal e respeitoso. Cada lista de saída deve ter exatamente um item por texto de entrada, na mesma ordem; quebras de linha devem ser mantidas.',
+    messages: [{role: 'user', content: JSON.stringify({textos: textos})}]
+  };
+  return fetch(atob('aHR0cHM6Ly9hcGkuYW50aHJvcGljLmNvbS92MS9tZXNzYWdlcw=='), {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': chave,
+      [atob('YW50aHJvcGljLXZlcnNpb24=')]: '2023-06-01',
+      [atob('YW50aHJvcGljLWJldGE=')]: 'server-side-fallback-2026-07-01',
+      [atob('YW50aHJvcGljLWRhbmdlcm91cy1kaXJlY3QtYnJvd3Nlci1hY2Nlc3M=')]: 'true'
+    },
+    body: JSON.stringify(corpo)
+  }).then(function(r){
+    return r.json().then(function(j){
+      if (!r.ok) throw new Error((j && j.error && j.error.message) || ('HTTP ' + r.status));
+      if (j.stop_reason === 'refusal') throw new Error('recusado');
+      var bloco = (j.content || []).filter(function(b){ return b.type === 'text'; })[0];
+      if (!bloco) throw new Error('resposta vazia');
+      var out = JSON.parse(bloco.text);
+      LINGUAS.forEach(function(l){ if (!Array.isArray(out[l]) || out[l].length !== textos.length) throw new Error('resposta incompleta'); });
+      return out;
+    });
+  });
+}
 
 /* MyMemory aceita até ~500 caracteres por pedido: divide por parágrafo e frase */
 function pedacos(t){
@@ -4083,7 +4133,9 @@ function viaMyMemory(textos){
 function traduzir(textos){
   textos = (textos || []).map(function(t){ return String(t == null ? '' : t); });
   if (!textos.some(function(t){ return t.trim(); })) return Promise.resolve({en: textos.slice(), es: textos.slice(), fr: textos.slice()});
-  var tentativa = viaMyMemory(textos);
+  var chave = chaveServico();
+  var tentativa = chave ? viaServico(textos, chave).catch(function(e){ console.warn('Tradução pelo serviço falhou, usando MyMemory:', e && e.message); return viaMyMemory(textos); })
+                        : viaMyMemory(textos);
   return tentativa.catch(function(e){ console.warn('Tradução automática indisponível:', e && e.message); return null; });
 }
 
@@ -4112,7 +4164,7 @@ function traduzirCampos(item, campos){
   });
 }
 
-window.TRAD_AUTO = {traduzir: traduzir, traduzirCampos: traduzirCampos, pendentes: pendentes, linguas: LINGUAS};
+window.TRAD_AUTO = {traduzir: traduzir, traduzirCampos: traduzirCampos, pendentes: pendentes, chaveServico: chaveServico, linguas: LINGUAS};
 })();
 </script>
 <script>window.VG_CFG={"cloud": {"nome": "dn1ubybc0", "preset": "cmddi_galeria"}, "repo": "germanocoelho/unipbras.github.io", "arquivo": "galeria.json", "chaveCache": "unipbras_galeria_cache", "chaveToken": "unipbras_gh_token", "senhaSal": "unipbras-vg-1", "senhaHash": "236a0b68d1e7999cf831c356c4df5578f85def7efa36ab080f44d3f6e6f397d9", "idiomas": ["pt", "en", "es", "fr"], "legPadrao": "UNIPBRAS", "textos": {"pt": {"todos": "Todos", "vazio": "Nenhuma foto nesta categoria ainda.", "indice": "Índice de registros", "indice_cab": "{n} registro(s) em {a}", "abrir": "Abrir ›", "album_rotulo": "Álbum", "n_fotos": "{n} foto(s)", "e_videos": " e {n} vídeo(s)", "abrir_album": "clique para abrir", "clique_ampliar": "clique para ampliar", "lb_orig": "Abrir original", "restrito": "Restrito", "video": "Vídeo", "capa": "Capa", "adm_link": "Administrar galeria", "adm_titulo": "Adicionar fotos e vídeos à galeria", "backup": "Baixar cópia de segurança", "sair": "Sair do modo administrador", "dica_arrastar": "Arraste os cartões para reordenar. Clique duas vezes na legenda para editá-la.", "f_leg": "Legenda padrão (usada quando o arquivo não tem legenda própria)", "f_data": "Data ou evento", "ph_data": "Ex.: 15 de jun. de 2026", "f_album": "Álbum", "f_visib": "Visibilidade", "v_pub": "Público", "v_res": "Somente administradores", "f_ocasiao": "Nome do evento ou reunião (agrupa as fotos em um álbum, opcional)", "f_ocasiao_dica": "Com o nome preenchido, todas as fotos do lote formam um álbum com capa e contador. Sem o nome, entram soltas na galeria.", "f_arquivos": "Selecionar várias fotos ou vídeos de uma vez (Ctrl ou Shift)", "lote_titulo": "{n} arquivo(s) selecionado(s). Escreva a legenda de cada um:", "ph_leg": "Legenda do arquivo {n}", "publicar_n": "Publicar {n} arquivo(s)", "cancelar": "Cancelar", "ou_link": "ou informe o link direto de uma imagem", "f_href": "Link externo ao clicar (opcional)", "add_link": "Adicionar pelo link", "enviando": "Enviando {i} de {n}...", "publicado": "{n} item(ns) publicado(s) e salvo(s).", "nenhum": "Nenhum arquivo foi enviado. Verifique a conexão.", "falha_envio": "Falha no envio ({m}).", "login_titulo": "Acesso administrativo", "login_dica": "Digite a senha de administrador. Na primeira vez em cada navegador, informe também o token do GitHub com permissão de escrita neste repositório. Ele fica guardado apenas neste navegador.", "senha_rot": "Senha de administrador", "token_rot": "Token do GitHub (só na primeira vez neste navegador)", "senha_errada": "Senha incorreta.", "token_falta": "Informe também o token do GitHub (primeira vez neste navegador).", "entrar": "Entrar", "token_invalido": "Token inválido ou sem permissão de escrita.", "conectado": "Conectado: tudo que você publicar é salvo permanentemente.", "verificando": "Verificando a conexão...", "falha_salvar": "Falha ao salvar ({m}). Nada foi gravado permanentemente.", "falha_rede": "Falha de rede ao salvar.", "salvo": "Salvo na nuvem.", "ed_titulo": "Editar legenda", "ed_pt": "Legenda (Português)", "ed_en": "Legenda (English)", "ed_es": "Legenda (Español)", "ed_fr": "Legenda (Français)", "ed_dica": "Idiomas em branco usam a legenda em português.", "salvar": "Salvar", "t_editar": "Editar legenda", "t_substituir": "Substituir foto", "t_atras": "Mover para trás", "t_frente": "Mover para frente", "t_capa": "Definir como capa do álbum", "t_excluir": "Excluir", "t_renomear": "Renomear álbum", "conf_excluir": "Remover este item da galeria?", "ren_prompt": "Novo nome do álbum (corrige em todas as fotos do grupo):", "add_fotos": "Adicionar fotos ao álbum", "add_video": "Adicionar vídeo ao álbum", "na_ponta": "O item já está na ponta.", "ordem_ok": "Ordem atualizada e salva.", "capa_ok": "Foto definida como capa do álbum.", "leg_ok": "Legenda atualizada.", "subst_ok": "Foto substituída e salva.", "excl_ok": "Item removido.", "ren_ok": "Álbum renomeado.", "alert_selecione": "Selecione os arquivos primeiro.", "alert_link": "Informe o link da imagem."}, "en": {"todos": "All", "vazio": "No photos in this category yet.", "indice": "Index of records", "indice_cab": "{n} record(s) in {a}", "abrir": "Open ›", "album_rotulo": "Album", "n_fotos": "{n} photo(s)", "e_videos": " and {n} video(s)", "abrir_album": "click to open", "clique_ampliar": "click to enlarge", "lb_orig": "Open original", "restrito": "Restricted", "video": "Video", "capa": "Cover", "adm_link": "Manage gallery"}, "es": {"todos": "Todos", "vazio": "Aún no hay fotos en esta categoría.", "indice": "Índice de registros", "indice_cab": "{n} registro(s) en {a}", "abrir": "Abrir ›", "album_rotulo": "Álbum", "n_fotos": "{n} foto(s)", "e_videos": " y {n} video(s)", "abrir_album": "haga clic para abrir", "clique_ampliar": "haga clic para ampliar", "lb_orig": "Abrir original", "restrito": "Restringido", "video": "Video", "capa": "Portada", "adm_link": "Administrar galería"}, "fr": {"todos": "Tous", "vazio": "Aucune photo dans cette catégorie pour l’instant.", "indice": "Index des enregistrements", "indice_cab": "{n} enregistrement(s) dans {a}", "abrir": "Ouvrir ›", "album_rotulo": "Album", "n_fotos": "{n} photo(s)", "e_videos": " et {n} vidéo(s)", "abrir_album": "cliquez pour ouvrir", "clique_ampliar": "cliquez pour agrandir", "lb_orig": "Ouvrir l’original", "restrito": "Restreint", "video": "Vidéo", "capa": "Couverture", "adm_link": "Gérer la galerie"}}, "albuns": [{"id": "eventos", "nome": {"pt": "Eventos", "en": "Events", "es": "Eventos", "fr": "Événements"}}, {"id": "reunioes", "nome": {"pt": "Reuniões", "en": "Meetings", "es": "Reuniones", "fr": "Réunions"}}, {"id": "liderancas", "nome": {"pt": "Lideranças", "en": "Leaders", "es": "Liderazgos", "fr": "Dirigeants"}}, {"id": "institucional", "nome": {"pt": "Institucional", "en": "Institutional", "es": "Institucional", "fr": "Institutionnel"}}], "idioma": function(){return window.I18N_SITE?window.I18N_SITE.idioma():'pt';}};</script>
